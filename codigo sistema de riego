@@ -1,0 +1,559 @@
+
+
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.neural_network import MLPRegressor
+from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import train_test_split
+from datetime import datetime, timedelta
+import json
+
+class SistemaRiegoNeurodifusoAvanzado:
+    def __init__(self):
+        self.scaler = StandardScaler()
+        self.red_neuronal_principal = MLPRegressor(
+            hidden_layer_sizes=(20, 15, 10),
+            activation='tanh',
+            max_iter=2000,
+            learning_rate_init=0.001,
+            random_state=42,
+            early_stopping=True,
+            validation_fraction=0.2
+        )
+        
+        self.red_prediccion_clima = MLPRegressor(
+            hidden_layer_sizes=(15, 10),
+            activation='relu',
+            max_iter=1500,
+            random_state=42
+        )
+        
+        self.historial_riegos = []
+        self.eficiencia_sistema = []
+        self.patrones_estacionales = self._generar_patrones_estacionales()
+        self.tipos_cultivo = self._definir_tipos_cultivo()
+        self.entrenar_redes()
+        
+    def _definir_tipos_cultivo(self):
+        return {
+            'tomate': {
+                'humedad_optima': (60, 80),
+                'temp_optima': (20, 28),
+                'sensibilidad_sequia': 0.9,
+                'consumo_agua_base': 1.2
+            },
+            'lechuga': {
+                'humedad_optima': (70, 85),
+                'temp_optima': (15, 23),
+                'sensibilidad_sequia': 0.8,
+                'consumo_agua_base': 0.8
+            },
+            'maiz': {
+                'humedad_optima': (50, 70),
+                'temp_optima': (22, 30),
+                'sensibilidad_sequia': 0.7,
+                'consumo_agua_base': 1.5
+            },
+            'fresa': {
+                'humedad_optima': (65, 80),
+                'temp_optima': (18, 25),
+                'sensibilidad_sequia': 0.85,
+                'consumo_agua_base': 1.0
+            },
+            'chile': {
+                'humedad_optima': (55, 75),
+                'temp_optima': (22, 32),
+                'sensibilidad_sequia': 0.75,
+                'consumo_agua_base': 1.1
+            }
+        }
+    
+    def _generar_patrones_estacionales(self):
+        return {
+            'primavera': {'factor_evaporacion': 1.2, 'factor_lluvia': 0.7},
+            'verano': {'factor_evaporacion': 1.8, 'factor_lluvia': 0.3},
+            'otono': {'factor_evaporacion': 1.0, 'factor_lluvia': 0.8},
+            'invierno': {'factor_evaporacion': 0.6, 'factor_lluvia': 1.2}
+        }
+        
+    def entrenar_redes(self):
+        np.random.seed(42)
+        n_samples = 2000
+        
+        # Variables de entrada expandidas
+        humedad = np.random.uniform(0, 100, n_samples)
+        temperatura = np.random.uniform(10, 45, n_samples)
+        tiempo_sin_riego = np.random.uniform(0, 72, n_samples)
+        radiacion_solar = np.random.uniform(0, 1000, n_samples)
+        velocidad_viento = np.random.uniform(0, 30, n_samples)
+        humedad_relativa = np.random.uniform(20, 100, n_samples)
+        presion_atmosferica = np.random.uniform(980, 1040, n_samples)
+        fase_crecimiento = np.random.uniform(0, 1, n_samples)
+        
+        X = np.column_stack([
+            humedad, temperatura, tiempo_sin_riego, radiacion_solar,
+            velocidad_viento, humedad_relativa, presion_atmosferica, fase_crecimiento
+        ])
+        
+        # Cálculo más sofisticado de la cantidad de agua
+        cantidad_agua = np.zeros(n_samples)
+        for i in range(n_samples):
+            base = 0
+            if humedad[i] < 20:
+                base = 90
+            elif humedad[i] < 40:
+                base = 70
+            elif humedad[i] < 60:
+                base = 45
+            elif humedad[i] < 80:
+                base = 20
+            else:
+                base = 5
+            
+            # Ajustes por factores ambientales
+            ajuste_temp = (temperatura[i] - 25) * 0.8
+            ajuste_tiempo = tiempo_sin_riego[i] * 0.4
+            ajuste_radiacion = (radiacion_solar[i] / 1000) * 15
+            ajuste_viento = velocidad_viento[i] * 0.3
+            ajuste_humedad_rel = (100 - humedad_relativa[i]) * 0.2
+            ajuste_crecimiento = fase_crecimiento[i] * 10
+            
+            cantidad_agua[i] = base + ajuste_temp + ajuste_tiempo + ajuste_radiacion + \
+                             ajuste_viento + ajuste_humedad_rel + ajuste_crecimiento
+        
+        cantidad_agua = np.clip(cantidad_agua, 0, 100)
+        
+        # Entrenar red principal
+        X_train, X_test, y_train, y_test = train_test_split(X, cantidad_agua, test_size=0.2, random_state=42)
+        X_train_scaled = self.scaler.fit_transform(X_train)
+        X_test_scaled = self.scaler.transform(X_test)
+        
+        self.red_neuronal_principal.fit(X_train_scaled, y_train)
+        score = self.red_neuronal_principal.score(X_test_scaled, y_test)
+        print(f"Precisión de la red neuronal principal: {score:.4f}")
+        
+        # Entrenar red de predicción climática
+        X_clima = np.column_stack([temperatura[:-24], humedad_relativa[:-24], presion_atmosferica[:-24]])
+        y_clima = temperatura[24:]
+        self.red_prediccion_clima.fit(X_clima, y_clima)
+        
+    def funcion_pertenencia_humedad(self, humedad):
+        muy_seco = max(0, min(1, (25 - humedad) / 25))
+        seco = max(0, min((humedad - 10) / 25, (50 - humedad) / 25))
+        normal = max(0, min((humedad - 35) / 25, (75 - humedad) / 25))
+        humedo = max(0, min((humedad - 60) / 25, (90 - humedad) / 15))
+        muy_humedo = max(0, min(1, (humedad - 80) / 20))
+        
+        return {
+            'muy_seco': muy_seco,
+            'seco': seco,
+            'normal': normal,
+            'humedo': humedo,
+            'muy_humedo': muy_humedo
+        }
+    
+    def funcion_pertenencia_temperatura(self, temp):
+        muy_fria = max(0, min(1, (18 - temp) / 8))
+        fria = max(0, min((temp - 10) / 10, (25 - temp) / 7))
+        templada = max(0, min((temp - 18) / 10, (32 - temp) / 10))
+        caliente = max(0, min((temp - 25) / 10, (40 - temp) / 8))
+        muy_caliente = max(0, min(1, (temp - 35) / 10))
+        
+        return {
+            'muy_fria': muy_fria,
+            'fria': fria,
+            'templada': templada,
+            'caliente': caliente,
+            'muy_caliente': muy_caliente
+        }
+    
+    def funcion_pertenencia_viento(self, velocidad):
+        calma = max(0, min(1, (5 - velocidad) / 5))
+        brisa = max(0, min((velocidad - 2) / 8, (15 - velocidad) / 5))
+        viento_moderado = max(0, min((velocidad - 10) / 10, (25 - velocidad) / 5))
+        viento_fuerte = max(0, min(1, (velocidad - 20) / 10))
+        
+        return {
+            'calma': calma,
+            'brisa': brisa,
+            'moderado': viento_moderado,
+            'fuerte': viento_fuerte
+        }
+    
+    def funcion_pertenencia_radiacion(self, radiacion):
+        baja = max(0, min(1, (300 - radiacion) / 300))
+        media = max(0, min((radiacion - 150) / 300, (700 - radiacion) / 250))
+        alta = max(0, min(1, (radiacion - 500) / 500))
+        
+        return {
+            'baja': baja,
+            'media': media,
+            'alta': alta
+        }
+    
+    def reglas_difusas_avanzadas(self, humedad_grados, temp_grados, viento_grados, radiacion_grados, fase_crecimiento):
+        reglas = []
+        
+        # Reglas para condiciones muy secas
+        if humedad_grados['muy_seco'] > 0.6:
+            if temp_grados['muy_caliente'] > 0.5 and radiacion_grados['alta'] > 0.5:
+                reglas.append(('critico', min(humedad_grados['muy_seco'], temp_grados['muy_caliente'], radiacion_grados['alta'])))
+            elif temp_grados['caliente'] > 0.4:
+                reglas.append(('mucho', min(humedad_grados['muy_seco'], temp_grados['caliente'])))
+            else:
+                reglas.append(('bastante', humedad_grados['muy_seco']))
+        
+        # Reglas para suelo seco
+        if humedad_grados['seco'] > 0.5:
+            if temp_grados['caliente'] > 0.5 or temp_grados['muy_caliente'] > 0.3:
+                reglas.append(('bastante', min(humedad_grados['seco'], max(temp_grados['caliente'], temp_grados['muy_caliente']))))
+            elif viento_grados['fuerte'] > 0.5:
+                reglas.append(('bastante', min(humedad_grados['seco'], viento_grados['fuerte'])))
+            else:
+                reglas.append(('normal', humedad_grados['seco']))
+        
+        # Reglas para suelo normal
+        if humedad_grados['normal'] > 0.4:
+            if temp_grados['muy_caliente'] > 0.6:
+                reglas.append(('normal', min(humedad_grados['normal'], temp_grados['muy_caliente'])))
+            elif radiacion_grados['alta'] > 0.6 and viento_grados['fuerte'] > 0.4:
+                reglas.append(('normal', min(humedad_grados['normal'], radiacion_grados['alta'], viento_grados['fuerte'])))
+            else:
+                reglas.append(('poco', humedad_grados['normal']))
+        
+        # Reglas para suelo húmedo
+        if humedad_grados['humedo'] > 0.5:
+            if temp_grados['muy_caliente'] > 0.7:
+                reglas.append(('poco', min(humedad_grados['humedo'], temp_grados['muy_caliente'])))
+            else:
+                reglas.append(('muy_poco', humedad_grados['humedo']))
+        
+        # Reglas para suelo muy húmedo
+        if humedad_grados['muy_humedo'] > 0.6:
+            reglas.append(('nada', humedad_grados['muy_humedo']))
+        
+        # Ajuste por fase de crecimiento
+        if fase_crecimiento > 0.7:  # Fase crítica de crecimiento
+            reglas = [(nivel, peso * 1.2) for nivel, peso in reglas]
+        elif fase_crecimiento < 0.3:  # Fase inicial
+            reglas = [(nivel, peso * 0.9) for nivel, peso in reglas]
+        
+        return reglas
+    
+    def defusificar(self, reglas):
+        valores_agua = {
+            'nada': 0,
+            'muy_poco': 10,
+            'poco': 25,
+            'normal': 50,
+            'bastante': 75,
+            'mucho': 90,
+            'critico': 100
+        }
+        
+        if not reglas:
+            return 0
+        
+        numerador = sum(valores_agua[regla] * peso for regla, peso in reglas)
+        denominador = sum(peso for _, peso in reglas)
+        
+        return numerador / denominador if denominador > 0 else 0
+    
+    def calcular_evapotranspiracion(self, temperatura, humedad_relativa, velocidad_viento, radiacion_solar):
+        """Cálculo simplificado de evapotranspiración (método Penman-Monteith simplificado)"""
+        delta_temp = 4098 * (0.6108 * np.exp((17.27 * temperatura) / (temperatura + 237.3))) / ((temperatura + 237.3) ** 2)
+        presion_vapor_sat = 0.6108 * np.exp((17.27 * temperatura) / (temperatura + 237.3))
+        deficit_presion_vapor = presion_vapor_sat * (1 - humedad_relativa / 100)
+        
+        et0 = (0.408 * delta_temp * radiacion_solar + 
+               0.063 * velocidad_viento * deficit_presion_vapor) / (delta_temp + 0.067)
+        
+        return max(0, et0)
+    
+    def ajustar_por_tipo_cultivo(self, cantidad_base, tipo_cultivo, humedad, temperatura):
+        if tipo_cultivo not in self.tipos_cultivo:
+            return cantidad_base
+        
+        cultivo = self.tipos_cultivo[tipo_cultivo]
+        
+        # Ajuste por rango óptimo de humedad
+        humedad_optima_min, humedad_optima_max = cultivo['humedad_optima']
+        if humedad < humedad_optima_min:
+            ajuste_humedad = 1 + (humedad_optima_min - humedad) / 100 * cultivo['sensibilidad_sequia']
+        elif humedad > humedad_optima_max:
+            ajuste_humedad = 0.8
+        else:
+            ajuste_humedad = 1.0
+        
+        # Ajuste por temperatura óptima
+        temp_optima_min, temp_optima_max = cultivo['temp_optima']
+        if temperatura < temp_optima_min or temperatura > temp_optima_max:
+            ajuste_temp = 1.1
+        else:
+            ajuste_temp = 1.0
+        
+        cantidad_ajustada = cantidad_base * ajuste_humedad * ajuste_temp * cultivo['consumo_agua_base']
+        
+        return np.clip(cantidad_ajustada, 0, 100)
+    
+    def predecir_clima_futuro(self, temperatura_actual, humedad_relativa_actual, presion_actual):
+        X_pred = np.array([[temperatura_actual, humedad_relativa_actual, presion_actual]])
+        temp_predicha = self.red_prediccion_clima.predict(X_pred)[0]
+        return temp_predicha
+    
+    def calcular_riego_completo(self, humedad, temperatura, tiempo_sin_riego, 
+                               radiacion_solar=500, velocidad_viento=10, 
+                               humedad_relativa=60, presion_atmosferica=1013,
+                               fase_crecimiento=0.5, tipo_cultivo='tomate',
+                               estacion='verano'):
+        
+        # Funciones de pertenencia
+        humedad_grados = self.funcion_pertenencia_humedad(humedad)
+        temp_grados = self.funcion_pertenencia_temperatura(temperatura)
+        viento_grados = self.funcion_pertenencia_viento(velocidad_viento)
+        radiacion_grados = self.funcion_pertenencia_radiacion(radiacion_solar)
+        
+        # Sistema difuso
+        reglas = self.reglas_difusas_avanzadas(humedad_grados, temp_grados, 
+                                               viento_grados, radiacion_grados, 
+                                               fase_crecimiento)
+        riego_difuso = self.defusificar(reglas)
+        
+        # Red neuronal
+        X = np.array([[humedad, temperatura, tiempo_sin_riego, radiacion_solar,
+                      velocidad_viento, humedad_relativa, presion_atmosferica, fase_crecimiento]])
+        X_scaled = self.scaler.transform(X)
+        riego_neuronal = self.red_neuronal_principal.predict(X_scaled)[0]
+        
+        # Cálculo de evapotranspiración
+        et0 = self.calcular_evapotranspiracion(temperatura, humedad_relativa, 
+                                               velocidad_viento, radiacion_solar)
+        
+        # Ajuste estacional
+        factor_estacional = self.patrones_estacionales[estacion]['factor_evaporacion']
+        
+        # Combinación híbrida con pesos adaptativos
+        confianza_difuso = min(reglas, key=lambda x: x[1])[1] if reglas else 0.5
+        peso_difuso = 0.4 + (confianza_difuso * 0.2)
+        peso_neuronal = 1 - peso_difuso
+        
+        riego_hibrido = peso_difuso * riego_difuso + peso_neuronal * riego_neuronal
+        
+        # Ajuste por evapotranspiración
+        riego_con_et = riego_hibrido + (et0 * 5)
+        
+        # Ajuste por cultivo
+        riego_final = self.ajustar_por_tipo_cultivo(riego_con_et, tipo_cultivo, 
+                                                    humedad, temperatura)
+        
+        # Ajuste estacional
+        riego_final *= factor_estacional
+        
+        # Límites finales
+        riego_final = np.clip(riego_final, 0, 100)
+        
+        # Determinar estado del suelo
+        if humedad < 20:
+            estado = "MUY SECO"
+            urgencia = "CRÍTICO"
+        elif humedad < 40:
+            estado = "SECO"
+            urgencia = "URGENTE"
+        elif humedad < 60:
+            estado = "NORMAL"
+            urgencia = "REGULAR"
+        elif humedad < 80:
+            estado = "HÚMEDO"
+            urgencia = "BAJO"
+        else:
+            estado = "MUY HÚMEDO"
+            urgencia = "NINGUNO"
+        
+        # Predicción climática
+        temp_predicha = self.predecir_clima_futuro(temperatura, humedad_relativa, presion_atmosferica)
+        
+        # Registro en historial
+        registro = {
+            'timestamp': datetime.now().isoformat(),
+            'humedad': humedad,
+            'temperatura': temperatura,
+            'riego_aplicado': riego_final,
+            'tipo_cultivo': tipo_cultivo
+        }
+        self.historial_riegos.append(registro)
+        
+        return {
+            'estado_suelo': estado,
+            'nivel_urgencia': urgencia,
+            'cantidad_agua': round(riego_final, 2),
+            'riego_difuso': round(riego_difuso, 2),
+            'riego_neuronal': round(riego_neuronal, 2),
+            'riego_hibrido': round(riego_hibrido, 2),
+            'evapotranspiracion': round(et0, 2),
+            'temperatura_predicha_24h': round(temp_predicha, 2),
+            'factor_estacional': factor_estacional,
+            'tipo_cultivo': tipo_cultivo,
+            'pertenencias_humedad': humedad_grados,
+            'pertenencias_temperatura': temp_grados,
+            'pertenencias_viento': viento_grados,
+            'pertenencias_radiacion': radiacion_grados,
+            'confianza_sistema': round((peso_difuso * 100), 1)
+        }
+    
+    def analizar_eficiencia(self):
+        if len(self.historial_riegos) < 2:
+            return "Datos insuficientes para análisis"
+        
+        agua_total = sum(r['riego_aplicado'] for r in self.historial_riegos)
+        agua_promedio = agua_total / len(self.historial_riegos)
+        
+        mejoras_humedad = 0
+        for i in range(1, len(self.historial_riegos)):
+            if self.historial_riegos[i]['humedad'] > self.historial_riegos[i-1]['humedad']:
+                mejoras_humedad += 1
+        
+        eficiencia = (mejoras_humedad / (len(self.historial_riegos) - 1)) * 100 if len(self.historial_riegos) > 1 else 0
+        
+        return {
+            'riegos_realizados': len(self.historial_riegos),
+            'agua_total_aplicada': round(agua_total, 2),
+            'agua_promedio': round(agua_promedio, 2),
+            'eficiencia_mejora': round(eficiencia, 2),
+            'ultimo_riego': self.historial_riegos[-1]['timestamp']
+        }
+    
+    def visualizar_sistema_completo(self):
+        fig = plt.figure(figsize=(18, 12))
+        
+        # Funciones de pertenencia de humedad
+        ax1 = plt.subplot(3, 3, 1)
+        humedad_range = np.linspace(0, 100, 300)
+        for label in ['muy_seco', 'seco', 'normal', 'humedo', 'muy_humedo']:
+            vals = [self.funcion_pertenencia_humedad(h)[label] for h in humedad_range]
+            ax1.plot(humedad_range, vals, linewidth=2, label=label.replace('_', ' ').title())
+        ax1.set_xlabel('Humedad del Suelo (%)')
+        ax1.set_ylabel('Grado de Pertenencia')
+        ax1.set_title('Funciones de Pertenencia - Humedad')
+        ax1.legend()
+        ax1.grid(True, alpha=0.3)
+        
+        # Funciones de pertenencia de temperatura
+        ax2 = plt.subplot(3, 3, 2)
+        temp_range = np.linspace(10, 45, 300)
+        for label in ['muy_fria', 'fria', 'templada', 'caliente', 'muy_caliente']:
+            vals = [self.funcion_pertenencia_temperatura(t)[label] for t in temp_range]
+            ax2.plot(temp_range, vals, linewidth=2, label=label.replace('_', ' ').title())
+        ax2.set_xlabel('Temperatura (°C)')
+        ax2.set_ylabel('Grado de Pertenencia')
+        ax2.set_title('Funciones de Pertenencia - Temperatura')
+        ax2.legend()
+        ax2.grid(True, alpha=0.3)
+        
+        # Funciones de pertenencia de viento
+        ax3 = plt.subplot(3, 3, 3)
+        viento_range = np.linspace(0, 30, 300)
+        for label in ['calma', 'brisa', 'moderado', 'fuerte']:
+            vals = [self.funcion_pertenencia_viento(v)[label] for v in viento_range]
+            ax3.plot(viento_range, vals, linewidth=2, label=label.title())
+        ax3.set_xlabel('Velocidad del Viento (km/h)')
+        ax3.set_ylabel('Grado de Pertenencia')
+        ax3.set_title('Funciones de Pertenencia - Viento')
+        ax3.legend()
+        ax3.grid(True, alpha=0.3)
+        
+        # Superficie de decisión Humedad vs Temperatura
+        ax4 = plt.subplot(3, 3, 4)
+        h_grid = np.linspace(0, 100, 50)
+        t_grid = np.linspace(15, 40, 50)
+        H, T = np.meshgrid(h_grid, t_grid)
+        Z = np.zeros_like(H)
+        
+        for i in range(len(h_grid)):
+            for j in range(len(t_grid)):
+                resultado = self.calcular_riego_completo(H[j,i], T[j,i], 12)
+                Z[j,i] = resultado['cantidad_agua']
+        
+        contour = ax4.contourf(H, T, Z, levels=15, cmap='YlGnBu')
+        ax4.set_xlabel('Humedad (%)')
+        ax4.set_ylabel('Temperatura (°C)')
+        ax4.set_title('Superficie de Decisión de Riego')
+        plt.colorbar(contour, ax=ax4, label='Cantidad de Agua (%)')
+        
+        # Historial de riegos
+        ax5 = plt.subplot(3, 3, 5)
+        if len(self.historial_riegos) > 0:
+            indices = range(len(self.historial_riegos))
+            cantidades = [r['riego_aplicado'] for r in self.historial_riegos]
+            ax5.plot(indices, cantidades, 'b-o', linewidth=2, markersize=6)
+            ax5.set_xlabel('Número de Riego')
+            ax5.set_ylabel('Cantidad de Agua (%)')
+            ax5.set_title('Historial de Riegos Aplicados')
+            ax5.grid(True, alpha=0.3)
+        else:
+            ax5.text(0.5, 0.5, 'Sin historial', ha='center', va='center', transform=ax5.transAxes)
+            ax5.set_title('Historial de Riegos')
+        
+        # Comparación por tipo de cultivo
+        ax6 = plt.subplot(3, 3, 6)
+        cultivos = list(self.tipos_cultivo.keys())
+        riegos_cultivo = []
+        for cultivo in cultivos:
+            resultado = self.calcular_riego_completo(40, 28, 24, tipo_cultivo=cultivo)
+            riegos_cultivo.append(resultado['cantidad_agua'])
+        
+        ax6.bar(cultivos, riegos_cultivo, color=['red', 'green', 'yellow', 'pink', 'orange'])
+        ax6.set_xlabel('Tipo de Cultivo')
+        ax6.set_ylabel('Cantidad de Agua (%)')
+        ax6.set_title('Requerimientos por Tipo de Cultivo\n(H=40%, T=28°C)')
+        ax6.tick_params(axis='x', rotation=45)
+        ax6.grid(True, alpha=0.3, axis='y')
+        
+        # Funciones de pertenencia de radiación
+        ax7 = plt.subplot(3, 3, 7)
+        rad_range = np.linspace(0, 1000, 300)
+        for label in ['baja', 'media', 'alta']:
+            vals = [self.funcion_pertenencia_radiacion(r)[label] for r in rad_range]
+            ax7.plot(rad_range, vals, linewidth=2, label=label.title())
+        ax7.set_xlabel('Radiación Solar (W/m²)')
+        ax7.set_ylabel('Grado de Pertenencia')
+        ax7.set_title('Funciones de Pertenencia - Radiación')
+        ax7.legend()
+        ax7.grid(True, alpha=0.3)
+        
+        # Impacto de evapotranspiración
+        ax8 = plt.subplot(3, 3, 8)
+        temps_et = np.linspace(15, 40, 30)
+        et_values = []
+        for t in temps_et:
+            et = self.calcular_evapotranspiracion(t, 60, 10, 600)
+            et_values.append(et)
+        ax8.plot(temps_et, et_values, 'r-', linewidth=2)
+        ax8.set_xlabel('Temperatura (°C)')
+        ax8.set_ylabel('Evapotranspiración (mm/día)')
+        ax8.set_title('Evapotranspiración vs Temperatura')
+        ax8.grid(True, alpha=0.3)
+        
+        # Patrones estacionales
+        ax9 = plt.subplot(3, 3, 9)
+        estaciones = list(self.patrones_estacionales.keys())
+        factores_evap = [self.patrones_estacionales[e]['factor_evaporacion'] for e in estaciones]
+        factores_lluvia = [self.patrones_estacionales[e]['factor_lluvia'] for e in estaciones]
+        
+        x = np.arange(len(estaciones))
+        width = 0.35
+        ax9.bar(x - width/2, factores_evap, width, label='Evaporación', color='orange')
+        ax9.bar(x + width/2, factores_lluvia, width, label='Lluvia', color='blue')
+        ax9.set_xlabel('Estación')
+        ax9.set_ylabel('Factor')
+        ax9.set_title('Factores Estacionales')
+        ax9.set_xticks(x)
+        ax9.set_xticklabels(estaciones)
+        ax9.legend()
+        ax9.grid(True, alpha=0.3, axis='y')
+        
+        plt.tight_layout()
+        plt.show()
+    
+    def exportar_historial(self, filename='historial_riegos.json'):
+        with open(filename, 'w') as f:
+            json.dump(self.historial_riegos, f
